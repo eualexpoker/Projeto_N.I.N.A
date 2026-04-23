@@ -1,0 +1,11 @@
+[project]
+name = "nina"
+version = "0.1.0"
+description = "N.I.N.A. - Neuro-Interativa de Navegação Autônoma"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "asyncio",
+    "pydantic>=2.13.3",
+    "python-dotenv",
+]
