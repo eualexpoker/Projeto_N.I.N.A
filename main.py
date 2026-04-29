@@ -3,6 +3,7 @@ import sys
 from nucleo.barramento import barramento_central
 from nucleo.finops import monitor_finops
 from sentidos.audicao_voz import audicao_central
+from sentidos.captura_tela import MotorVisaoTela
 from cognicao.gemini_live import gemini_central
 
 async def main():
@@ -10,6 +11,9 @@ async def main():
     
     # 1. Inicializa Barramento Central
     await barramento_central.iniciar()
+
+    motor_visao = MotorVisaoTela(barramento_central)
+    motor_visao.iniciar()
     
     # 1.1 Inicializa Monitor de FinOps (Telemetria de Custos)
     await monitor_finops.iniciar()
@@ -36,6 +40,7 @@ async def main():
     finally:
         print("[SISTEMA] Finalizando módulos...")
         audicao_central.parar()
+        motor_visao.parar()
         gemini_central.parar()
         barramento_central.parar()
         

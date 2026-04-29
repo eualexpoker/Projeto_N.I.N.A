@@ -1,4 +1,5 @@
 import asyncio
+import threading
 import pyaudio
 from pynput import keyboard, mouse
 from typing import Optional, Callable
@@ -25,6 +26,7 @@ class AudicaoVoz:
         self.pa = pyaudio.PyAudio()
         self.ptt_pressionado = False
         self.ptt_ativo = False # Controle para evitar disparos fantasmas no boot
+        self.lock_ptt = threading.Lock()
         self.stream_mic: Optional[pyaudio.Stream] = None
         self.stream_spk: Optional[pyaudio.Stream] = None
         
@@ -58,29 +60,42 @@ class AudicaoVoz:
 
     def _on_click(self, x, y, button, pressed):
         """Callback do Mouse (Executado em Thread própria do pynput)"""
-        if button == mouse.Button.middle:
+        if button != mouse.Button.middle:
+            return
+
+        with self.lock_ptt:
             self.ptt_pressionado = pressed
-            
-            if not self.main_loop: return
+
+            if not self.main_loop:
+                return
 
             # Lógica de segurança para evitar disparo de PTT_LIBERADO fantasma no boot
             if pressed:
                 self.ptt_ativo = True
                 topico = "PTT_INICIADO"
+
+                if estado_central.obter_modo_atual() == ModoVisao.GAME_NORMAL:
+                    payload_captura = PayloadEvento(origem="mouse_middle", dados={"motivo": "ptt_iniciado"})
+                    asyncio.run_coroutine_threadsafe(
+                        barramento_central.publicar(
+                            PrioridadeEvento.COMMAND,
+                            "PEDIDO_CAPTURA_DEMANDA",
+                            payload_captura,
+                        ),
+                        self.main_loop,
+                    )
             else:
                 if not self.ptt_ativo:
-                    return # Ignora liberação sem ter tido um pressionamento prévio
+                    return
                 self.ptt_ativo = False
                 topico = "PTT_LIBERADO"
-                
-                # Injeta marcador de FIM_PTT na fila de áudio para garantir ordem sequencial
+
                 asyncio.run_coroutine_threadsafe(
                     fila_audio_mic.put(b'FIM_PTT'), self.main_loop
                 )
-            
-            # Notifica o Barramento sobre o estado do PTT (apenas metadados)
+
             payload = PayloadEvento(origem="mouse_middle", dados={"estado": pressed})
-            
+
             asyncio.run_coroutine_threadsafe(
                 barramento_central.publicar(PrioridadeEvento.COMMAND, topico, payload),
                 self.main_loop
@@ -117,15 +132,18 @@ class AudicaoVoz:
         loop = asyncio.get_running_loop()
         
         try:
-            while True:
+            while self.stream_mic and self.stream_mic.is_active():
                 # Leitura bloqueante do PyAudio delegada para thread pool
                 data = await loop.run_in_executor(None, self.stream_mic.read, CHUNK, False)
                 
                 # Só encaminha para o duto se o PTT estiver ativo
-                if self.ptt_pressionado:
+                with self.lock_ptt:
+                    ativo = self.ptt_pressionado
+                if ativo:
                     await fila_audio_mic.put(data)
         except Exception as e:
-            print(f"[AUDICAO] Erro no loop do microfone: {e}")
+            if "Stream not open" not in str(e) and "closed" not in str(e).lower():
+                print(f"[AUDICAO] Erro no loop do microfone: {e}")
 
     async def tocar_audio(self, pcm_bytes: bytes):
         """Interface para tocar áudio recebido da Cognição"""

@@ -12,15 +12,20 @@ class MonitorFinanceiro:
     # Constantes de Preço Oficiais (Gemini 3.1 Flash Live - Áudio)
     CUSTO_INPUT_AUDIO_MILHAO = 3.00
     CUSTO_OUTPUT_AUDIO_MILHAO = 12.00
+    TOKENS_INPUT_POR_IMAGEM = 258
     
     def __init__(self):
         self.cotacao_dolar: float = 5.0  # Valor fallback
         self.tokens_entrada: float = 0.0
         self.tokens_saida: float = 0.0
+        self.total_tokens_texto = 0
+        self.total_imagens_enviadas = 0
         
         # Tokens do turno atual (segregados para cálculo preciso)
         self.tokens_turno_entrada: float = 0.0
         self.tokens_turno_saida: float = 0.0
+        self.tokens_turno_texto = 0
+        self.imagens_turno = 0
         
         # Taxas de amostragem conforme configurado no sistema
         # Entrada: 16000Hz 16-bit Mono = 32000 bytes/s
@@ -59,6 +64,14 @@ class MonitorFinanceiro:
         self.tokens_saida += tokens
         self.tokens_turno_saida += tokens
 
+    def registrar_imagem_enviada(self):
+        self.total_imagens_enviadas += 1
+        self.imagens_turno += 1
+
+    def registrar_texto_enviado(self, qtd_tokens: int):
+        self.total_tokens_texto += qtd_tokens
+        self.tokens_turno_texto += qtd_tokens
+
     def _calcular_custos(self, tokens_ent: float, tokens_sai: float) -> tuple[float, float, float]:
         """Calcula custos segregados: (entrada_usd, saida_usd, total_brl)."""
         custo_ent_usd = (tokens_ent / 1_000_000) * self.CUSTO_INPUT_AUDIO_MILHAO
@@ -68,25 +81,42 @@ class MonitorFinanceiro:
 
     def imprimir_relatorio_turno(self):
         """Exibe o consumo do turno atual de forma limpa."""
-        _, _, custo_brl = self._calcular_custos(self.tokens_turno_entrada, self.tokens_turno_saida)
-        tokens_total_turno = self.tokens_turno_entrada + self.tokens_turno_saida
+        tokens_audio_turno = self.tokens_turno_entrada + self.tokens_turno_saida
+        tokens_imagem_turno = self.imagens_turno * self.TOKENS_INPUT_POR_IMAGEM
+        tokens_texto_turno = self.tokens_turno_texto
+        tokens_total_turno = tokens_audio_turno + tokens_imagem_turno + tokens_texto_turno
+
+        _, _, custo_brl = self._calcular_custos(
+            self.tokens_turno_entrada + tokens_imagem_turno,
+            self.tokens_turno_saida,
+        )
         
         # Cor amarela/verde clara via ANSI
-        print(f"\033[93m[FINOPS] Turno finalizado | Tokens: {int(tokens_total_turno)} | Custo Est.: R$ {custo_brl:.6f}\033[0m")
+        print(
+            f"\033[93m[FINOPS] Turno finalizado | Tokens Áudio: {int(tokens_audio_turno)} | "
+            f"Tokens Imagem: {int(tokens_imagem_turno)} | Total: {int(tokens_total_turno)} | "
+            f"Custo Est.: R$ {custo_brl:.6f}\033[0m"
+        )
         
         # Reseta contadores do turno
         self.tokens_turno_entrada = 0.0
         self.tokens_turno_saida = 0.0
+        self.tokens_turno_texto = 0
+        self.imagens_turno = 0
 
     def imprimir_extrato_final(self):
-        total_tokens = self.tokens_entrada + self.tokens_saida
-        custo_usd = (self.tokens_entrada / 1_000_000) * self.CUSTO_INPUT_AUDIO_MILHAO + (self.tokens_saida / 1_000_000) * self.CUSTO_OUTPUT_AUDIO_MILHAO
+        tokens_imagem_total = self.total_imagens_enviadas * self.TOKENS_INPUT_POR_IMAGEM
+        tokens_texto_total = self.total_tokens_texto
+        tokens_entrada_total = self.tokens_entrada + tokens_imagem_total
+        total_tokens = tokens_entrada_total + self.tokens_saida + tokens_texto_total
+        custo_usd = (tokens_entrada_total / 1_000_000) * self.CUSTO_INPUT_AUDIO_MILHAO + (self.tokens_saida / 1_000_000) * self.CUSTO_OUTPUT_AUDIO_MILHAO
         custo_brl = custo_usd * self.cotacao_dolar
 
         print("\n=============================================")
         print("======== EXTRATO DE CONSUMO N.I.N.A. ========")
         print("=============================================")
-        print(f" Tokens Entrada:                   {int(self.tokens_entrada):>9}")
+        print(f" Tokens Entrada:                   {int(tokens_entrada_total):>9}")
+        print(f" Tokens Texto:                     {int(tokens_texto_total):>9}")
         print(f" Tokens Saída:                     {int(self.tokens_saida):>9}")
         print(f" Total de Tokens:                  {int(total_tokens):>9}")
         print("---------------------------------------------")

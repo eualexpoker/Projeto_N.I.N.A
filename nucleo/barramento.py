@@ -5,6 +5,7 @@ from typing import Any, Callable, Dict, List
 from concurrent.futures import ThreadPoolExecutor 
  
 class PrioridadeEvento(IntEnum): 
+    SHUTDOWN = -1
     CRITICAL = 0  # Reflexos, detecção de dano (fura a fila e interrompe) 
     COMMAND = 1   # Ações solicitadas pelo usuário 
     CHATTER = 2   # Falas secundárias e tarefas de background 
@@ -39,6 +40,9 @@ class BarramentoEventos:
         self._rodando = True 
         while self._rodando: 
             evento = await self._fila.get() 
+            if evento.prioridade == PrioridadeEvento.SHUTDOWN: 
+                self._fila.task_done() 
+                break 
             if evento.topico in self._inscritos: 
                 for callback in self._inscritos[evento.topico]: 
                     # Se for corrotina aguarda, senão despacha assincronamente 
@@ -53,6 +57,7 @@ class BarramentoEventos:
  
     def parar(self): 
         self._rodando = False 
+        self._fila.put_nowait(Evento(prioridade=PrioridadeEvento.SHUTDOWN, topico="SHUTDOWN", payload=None))
         self._executor_global.shutdown(wait=False) 
  
 # Instância Singleton para uso em todo o projeto 
